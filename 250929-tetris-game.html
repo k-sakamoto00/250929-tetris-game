@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>テトリス</title>
+    <!-- Tailwind CSS を読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- ゲーム用のフォントを読み込み -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        /* スタイル設定 */
+        body {
+            font-family: 'Press Start 2P', cursive;
+            touch-action: manipulation; /* ダブルタップによるズームを無効化 */
+        }
+        /* ゲームボードのピクセル風の枠線 */
+        .pixel-border {
+            border-style: solid;
+            border-width: 4px;
+            border-image-slice: 2;
+            border-image-width: 2;
+            border-image-repeat: stretch;
+            border-image-source: url('data:image/svg+xml;utf8,<svg width="6" height="6" viewBox="0 0 6 6" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M0 0V2H2V0H0Z" fill="white"/><path d="M2 0V2H4V0H2Z" fill="black"/><path d="M4 0V2H6V0H4Z" fill="white"/><path d="M0 2V4H2V2H0Z" fill="black"/><path d="M4 2V4H6V2H4Z" fill="black"/><path d="M0 4V6H2V4H0Z" fill="white"/><path d="M2 4V6H4V4H2Z" fill="black"/><path d="M4 4V6H6V4H4Z" fill="white"/></svg>');
+            border-image-outset: 2;
+            background-clip: padding-box;
+        }
+        /* タッチ操作ボタンのスタイル */
+        .touch-control-btn {
+            -webkit-tap-highlight-color: transparent; /* タップ時のハイライトを無効化 */
+        }
+    </style>
+</head>
+<body class="bg-gray-800 text-white flex items-center justify-center min-h-screen">
+
+    <div class="w-full max-w-4xl mx-auto p-4">
+        <h1 class="text-4xl text-center mb-4">TETRIS</h1>
+        <div class="flex flex-col md:flex-row justify-center items-start gap-4">
+
+            <!-- 左側の情報パネル -->
+            <div class="w-full md:w-1/4 order-2 md:order-1 flex flex-row md:flex-col gap-4">
+                <div class="pixel-border bg-gray-900 p-4 w-1/2 md:w-full">
+                    <h2 class="text-lg mb-2">SCORE</h2>
+                    <p id="score" class="text-2xl text-yellow-400">0</p>
+                </div>
+                <div class="pixel-border bg-gray-900 p-4 w-1/2 md:w-full">
+                    <h2 class="text-lg mb-2">NEXT</h2>
+                    <canvas id="nextCanvas" width="120" height="120"></canvas>
+                </div>
+            </div>
+
+            <!-- ゲームボード -->
+            <div class="order-1 md:order-2 relative">
+                <canvas id="gameCanvas" class="pixel-border bg-black"></canvas>
+                <!-- ゲームオーバー表示 -->
+                <div id="gameOverOverlay" class="absolute inset-0 bg-black bg-opacity-75 flex-col items-center justify-center text-center hidden">
+                    <h2 class="text-4xl text-red-500">GAME OVER</h2>
+                    <button id="restartButton" class="mt-4 px-6 py-3 bg-blue-600 hover:bg-blue-700 rounded-lg text-xl pixel-border">RESTART</button>
+                </div>
+            </div>
+
+            <!-- 右側の情報パネル -->
+            <div class="w-full md:w-1/4 order-3 md:order-3 flex flex-row md:flex-col gap-4">
+                 <div class="pixel-border bg-gray-900 p-4 w-1/2 md:w-full">
+                    <h2 class="text-lg mb-2">LEVEL</h2>
+                    <p id="level" class="text-2xl text-green-400">1</p>
+                </div>
+                 <div class="pixel-border bg-gray-900 p-4 w-1/2 md:w-full">
+                    <h2 class="text-lg mb-2">LINES</h2>
+                    <p id="lines" class="text-2xl text-purple-400">0</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 操作説明 (PC) -->
+        <div class="hidden md:block mt-6 text-center text-gray-400">
+            <p>操作: [←] 左移動 [→] 右移動 [↓] ソフトドロップ</p>
+            <p>[↑] 回転 [スペース] ハードドロップ</p>
+        </div>
+        
+        <!-- タッチ操作ボタン (モバイル) -->
+        <div class="md:hidden mt-4 grid grid-cols-3 grid-rows-2 gap-2 max-w-sm mx-auto">
+            <button id="rotateBtn" class="touch-control-btn col-span-3 row-start-1 text-2xl bg-gray-700 active:bg-gray-600 rounded-lg py-4">↑</button>
+            <button id="leftBtn" class="touch-control-btn row-start-2 text-2xl bg-gray-700 active:bg-gray-600 rounded-lg py-4">←</button>
+            <button id="downBtn" class="touch-control-btn row-start-2 text-2xl bg-gray-700 active:bg-gray-600 rounded-lg py-4">↓</button>
+            <button id="rightBtn" class="touch-control-btn row-start-2 text-2xl bg-gray-700 active:bg-gray-600 rounded-lg py-4">→</button>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM要素の取得
+        const canvas = document.getElementById('gameCanvas');
+        const context = canvas.getContext('2d');
+        const nextCanvas = document.getElementById('nextCanvas');
+        const nextContext = nextCanvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const levelElement = document.getElementById('level');
+        const linesElement = document.getElementById('lines');
+        const gameOverOverlay = document.getElementById('gameOverOverlay');
+        const restartButton = document.getElementById('restartButton');
+
+        // ゲーム設定
+        const COLS = 10; // ボードの列数
+        const ROWS = 20; // ボードの行数
+        const BLOCK_SIZE = 30; // ブロックのサイズ(ピクセル)
+
+        // キャンバスのサイズを設定
+        canvas.width = COLS * BLOCK_SIZE;
+        canvas.height = ROWS * BLOCK_SIZE;
+        
+        // テトリミノ（ブロック）の種類と色
+        const TETROMINOS = {
+            'I': { shape: [[1, 1, 1, 1]], color: '#00f0f0' },
+            'J': { shape: [[1, 0, 0], [1, 1, 1]], color: '#0000f0' },
+            'L': { shape: [[0, 0, 1], [1, 1, 1]], color: '#f0a000' },
+            'O': { shape: [[1, 1], [1, 1]], color: '#f0f000' },
+            'S': { shape: [[0, 1, 1], [1, 1, 0]], color: '#00f000' },
+            'T': { shape: [[0, 1, 0], [1, 1, 1]], color: '#a000f0' },
+            'Z': { shape: [[1, 1, 0], [0, 1, 1]], color: '#f00000' }
+        };
+        const TETROMINO_KEYS = Object.keys(TETROMINOS);
+
+        // ゲームの状態変数
+        let board = createEmptyBoard();
+        let currentTetromino;
+        let nextTetromino;
+        let score = 0;
+        let level = 1;
+        let lines = 0;
+        let dropCounter = 0;
+        let dropInterval = 1000; // 落下間隔(ミリ秒)
+        let lastTime = 0;
+        let isGameOver = false;
+
+        // --- メインロジック ---
+
+        // 空のボードを作成する関数
+        function createEmptyBoard() {
+            return Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+        }
+
+        // 新しいテトリミノを生成する関数
+        function spawnTetromino() {
+            currentTetromino = nextTetromino || getRandomTetromino();
+            nextTetromino = getRandomTetromino();
+            currentTetromino.x = Math.floor(COLS / 2) - Math.floor(currentTetromino.shape[0].length / 2);
+            currentTetromino.y = 0;
+
+            // 生成した時点で衝突する場合はゲームオーバー
+            if (!isValidMove(currentTetromino.shape, currentTetromino.x, currentTetromino.y)) {
+                isGameOver = true;
+            }
+        }
+
+        // ランダムなテトリミノを返す関数
+        function getRandomTetromino() {
+            const key = TETROMINO_KEYS[Math.floor(Math.random() * TETROMINO_KEYS.length)];
+            const { shape, color } = TETROMINOS[key];
+            return { shape: shape.map(row => [...row]), color, x: 0, y: 0 };
+        }
+
+        // テトリミノを回転させる関数
+        function rotate() {
+            const originalShape = currentTetromino.shape;
+            const rotatedShape = originalShape[0].map((_, colIndex) =>
+                originalShape.map(row => row[colIndex]).reverse()
+            );
+
+            if (isValidMove(rotatedShape, currentTetromino.x, currentTetromino.y)) {
+                currentTetromino.shape = rotatedShape;
+            } else {
+                // 壁蹴り（簡易版）: 回転できない場合、左右に1マスずらして試す
+                if (isValidMove(rotatedShape, currentTetromino.x + 1, currentTetromino.y)) {
+                    currentTetromino.x++;
+                    currentTetromino.shape = rotatedShape;
+                } else if (isValidMove(rotatedShape, currentTetromino.x - 1, currentTetromino.y)) {
+                    currentTetromino.x--;
+                    currentTetromino.shape = rotatedShape;
+                }
+            }
+        }
+
+        // 移動が有効かチェックする関数
+        function isValidMove(shape, x, y) {
+            for (let row = 0; row < shape.length; row++) {
+                for (let col = 0; col < shape[row].length; col++) {
+                    if (shape[row][col]) {
+                        const newX = x + col;
+                        const newY = y + row;
+                        if (
+                            newX < 0 || newX >= COLS || newY >= ROWS ||
+                            (newY >= 0 && board[newY][newX])
+                        ) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        // テトリミノをボードに固定する関数
+        function mergeTetromino() {
+            currentTetromino.shape.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value) {
+                        board[currentTetromino.y + y][currentTetromino.x + x] = currentTetromino.color;
+                    }
+                });
+            });
+        }
+        
+        // 揃ったラインを消去する関数
+        function clearLines() {
+            let linesCleared = 0;
+            for (let y = ROWS - 1; y >= 0; y--) {
+                if (board[y].every(cell => cell !== 0)) {
+                    linesCleared++;
+                    // そのラインを削除し、上に新しい空のラインを追加
+                    board.splice(y, 1);
+                    board.unshift(Array(COLS).fill(0));
+                    y++; // 同じ行を再度チェック
+                }
+            }
+            if (linesCleared > 0) {
+                updateScoreAndLevel(linesCleared);
+            }
+        }
+        
+        // スコアとレベルを更新する関数
+        function updateScoreAndLevel(linesCleared) {
+            const scorePoints = [0, 100, 300, 500, 800];
+            score += scorePoints[linesCleared] * level;
+            lines += linesCleared;
+            
+            // 10ライン消すごとにレベルアップ
+            level = Math.floor(lines / 10) + 1;
+            // レベルに応じて落下速度を速くする
+            dropInterval = Math.max(100, 1000 - (level - 1) * 50);
+
+            scoreElement.textContent = score;
+            levelElement.textContent = level;
+            linesElement.textContent = lines;
+        }
+        
+        // --- 描画ロジック ---
+
+        // 全体を描画する関数
+        function draw() {
+            // ゲームボードの描画
+            context.clearRect(0, 0, canvas.width, canvas.height);
+            drawBoard();
+            drawTetromino(currentTetromino, context);
+            
+            // 次のテトリミノの描画
+            nextContext.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+            if (nextTetromino) {
+                 drawNextTetromino();
+            }
+        }
+        
+        // ボードを描画する関数
+        function drawBoard() {
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    if (board[y][x]) {
+                        drawBlock(x, y, board[y][x], context);
+                    }
+                }
+            }
+        }
+        
+        // 現在のテトリミノを描画する関数
+        function drawTetromino(tetromino, ctx) {
+            tetromino.shape.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value) {
+                        drawBlock(tetromino.x + x, tetromino.y + y, tetromino.color, ctx);
+                    }
+                });
+            });
+        }
+        
+        // 次のテトリミノを描画する関数
+        function drawNextTetromino() {
+            const { shape, color } = nextTetromino;
+            const size = shape.length;
+            const offset_x = (nextCanvas.width / BLOCK_SIZE - shape[0].length) / 2;
+            const offset_y = (nextCanvas.height / BLOCK_SIZE - size) / 2;
+
+            shape.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value) {
+                         drawBlock(x + offset_x, y + offset_y, color, nextContext);
+                    }
+                });
+            });
+        }
+
+        // 1つのブロックを描画する関数
+        function drawBlock(x, y, color, ctx) {
+            ctx.fillStyle = color;
+            ctx.fillRect(x * BLOCK_SIZE, y * BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+            ctx.strokeStyle = '#2d3748'; // 枠線の色 (濃いグレー)
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x * BLOCK_SIZE, y * BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+        }
+
+        // --- ゲームループ ---
+
+        function gameLoop(time = 0) {
+            if (isGameOver) {
+                gameOverOverlay.style.display = 'flex';
+                return;
+            }
+
+            const deltaTime = time - lastTime;
+            lastTime = time;
+            dropCounter += deltaTime;
+
+            if (dropCounter > dropInterval) {
+                moveDown();
+            }
+
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // --- 操作系 ---
+        
+        function moveDown() {
+            if (isValidMove(currentTetromino.shape, currentTetromino.x, currentTetromino.y + 1)) {
+                currentTetromino.y++;
+            } else {
+                mergeTetromino();
+                clearLines();
+                spawnTetromino();
+            }
+            dropCounter = 0;
+        }
+        
+        function moveHorizontally(direction) {
+            if (isValidMove(currentTetromino.shape, currentTetromino.x + direction, currentTetromino.y)) {
+                currentTetromino.x += direction;
+            }
+        }
+        
+        function hardDrop() {
+            while (isValidMove(currentTetromino.shape, currentTetromino.x, currentTetromino.y + 1)) {
+                currentTetromino.y++;
+            }
+            mergeTetromino();
+            clearLines();
+            spawnTetromino();
+            dropCounter = 0;
+        }
+
+        // キーボード操作
+        document.addEventListener('keydown', event => {
+            if (isGameOver) return;
+            switch (event.key) {
+                case 'ArrowLeft':
+                    moveHorizontally(-1);
+                    break;
+                case 'ArrowRight':
+                    moveHorizontally(1);
+                    break;
+                case 'ArrowDown':
+                    moveDown();
+                    break;
+                case 'ArrowUp':
+                    rotate();
+                    break;
+                case ' ': // Space key
+                    event.preventDefault(); // ページのスクロールを防ぐ
+                    hardDrop();
+                    break;
+            }
+        });
+        
+        // タッチ操作
+        document.getElementById('leftBtn').addEventListener('click', () => moveHorizontally(-1));
+        document.getElementById('rightBtn').addEventListener('click', () => moveHorizontally(1));
+        document.getElementById('downBtn').addEventListener('click', () => moveDown());
+        document.getElementById('rotateBtn').addEventListener('click', () => rotate());
+
+        // ゲームのリスタート
+        restartButton.addEventListener('click', () => {
+            resetGame();
+        });
+        
+        // ゲームを初期化/リセットする関数
+        function resetGame() {
+            board = createEmptyBoard();
+            score = 0;
+            level = 1;
+            lines = 0;
+            dropInterval = 1000;
+            isGameOver = false;
+
+            scoreElement.textContent = score;
+            levelElement.textContent = level;
+            linesElement.textContent = lines;
+
+            gameOverOverlay.style.display = 'none';
+
+            spawnTetromino(); // 最初のブロックを生成
+            gameLoop();
+        }
+
+        // ゲーム開始
+        spawnTetromino(); // 初回起動時にnextTetrominoをセット
+        resetGame();
+
+    </script>
+</body>
+</html>
